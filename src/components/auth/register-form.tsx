@@ -34,7 +34,9 @@ interface RegisterFormProps {
 export default function RegisterForm({ onSuccess }: RegisterFormProps) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
-  const supabase = createClient();
+  const supabase = (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+    ? createClient()
+    : null;
 
   const form = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
@@ -47,6 +49,15 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
   });
 
   async function onSubmit(data: RegisterInput) {
+    if (!supabase) {
+      toast({
+        variant: "destructive",
+        title: "Configuration Error",
+        description: "Supabase client is not available. Please check your environment variables.",
+      });
+      return;
+    }
+    
     setIsLoading(true);
     
     const { data: authData, error: signUpError } = await supabase.auth.signUp({
@@ -200,7 +211,7 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
             </FormItem>
           )}
         />
-        <Button type="submit" className="w-full" disabled={isLoading}>
+        <Button type="submit" className="w-full" disabled={isLoading || !supabase}>
            {isLoading ? (
             <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-foreground"></div>
           ) : (

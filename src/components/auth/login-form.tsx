@@ -23,7 +23,11 @@ export default function LoginForm() {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
-  const supabase = createClient();
+  
+  // Create client-side Supabase client with a check
+  const supabase = (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+    ? createClient()
+    : null;
 
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -34,6 +38,15 @@ export default function LoginForm() {
   });
 
   async function onSubmit(data: LoginInput) {
+    if (!supabase) {
+      toast({
+        variant: "destructive",
+        title: "Configuration Error",
+        description: "Supabase client is not available. Please check your environment variables.",
+      });
+      return;
+    }
+
     setIsLoading(true);
     
     const { error } = await supabase.auth.signInWithPassword({
@@ -98,7 +111,7 @@ export default function LoginForm() {
             </FormItem>
           )}
         />
-        <Button type="submit" className="w-full" disabled={isLoading}>
+        <Button type="submit" className="w-full" disabled={isLoading || !supabase}>
           {isLoading ? (
             <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-foreground"></div>
           ) : (
