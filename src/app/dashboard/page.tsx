@@ -1,6 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import PaymentOptions from "./payment-options";
+
+export type Payment = {
+  term: number;
+  payment_code: string;
+  created_at: string;
+};
 
 export default async function Dashboard() {
   const supabase = createClient();
@@ -18,6 +25,17 @@ export default async function Dashboard() {
     .select("*")
     .eq("id", user.id)
     .single();
+    
+  const { data: payments, error: paymentsError } = await supabase
+    .from("payments")
+    .select("term, payment_code, created_at")
+    .eq("user_id", user.id)
+    .order("term", { ascending: true });
+
+  if (paymentsError) {
+    console.error("Error fetching payments:", paymentsError);
+    // Handle error appropriately
+  }
 
   const handleLogout = async () => {
     "use server";
@@ -40,7 +58,7 @@ export default async function Dashboard() {
           <p className="text-muted-foreground">Here's your payment information.</p>
         </div>
         
-        {/* Payment options will go here in the next step */}
+        <PaymentOptions payments={payments as Payment[] || []} />
 
       </div>
     </div>
