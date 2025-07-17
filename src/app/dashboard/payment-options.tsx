@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { CheckCircle, Copy, CreditCard, Loader2 } from 'lucide-react'
+import { CheckCircle, Copy, CreditCard, Loader2, Clock } from 'lucide-react'
 import { processPayment } from './actions'
 import type { Payment } from './page'
 import { useToast } from '@/hooks/use-toast'
@@ -13,20 +13,19 @@ type PaymentTier = {
   title: string
   price: string
   description: string
-  paylink: string
 }
 
 const tiers: PaymentTier[] = [
-  { term: 1, title: 'Term 1', price: '99 SAR', description: 'Access to first term materials.', paylink: '' },
-  { term: 2, title: 'Term 2', price: '99 SAR', description: 'Access to second term materials.', paylink: '' },
-  { term: 3, title: 'Term 3', price: '190 SAR', description: 'Access to final term materials.', paylink: '' },
+  { term: 1, title: 'Term 1', price: '99 SAR', description: 'Access to first term materials.' },
+  { term: 2, title: 'Term 2', price: '99 SAR', description: 'Access to second term materials.' },
+  { term: 3, title: 'Term 3', price: '190 SAR', description: 'Access to final term materials.' },
 ]
 
 export default function PaymentOptions({ payments }: { payments: Payment[] }) {
   const [loadingTerm, setLoadingTerm] = useState<number | null>(null)
   const { toast } = useToast()
 
-  const paidTerms = payments.map(p => p.term)
+  const paidTerms = payments.filter(p => p.status === 'paid').map(p => p.term)
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text)
@@ -64,8 +63,10 @@ export default function PaymentOptions({ payments }: { payments: Payment[] }) {
     <div className="grid gap-6 md:grid-cols-3">
       {tiers.map(tier => {
         const payment = getPaymentForTerm(tier.term)
-        const isPaid = !!payment
-        const canPay = !isPaid && canPayForTerm(tier.term)
+        const isPaid = payment?.status === 'paid'
+        const isPending = payment?.status === 'pending'
+        const hasExistingPayment = !!payment
+        const canPay = !hasExistingPayment && canPayForTerm(tier.term)
         const isLoading = loadingTerm === tier.term
 
         return (
@@ -74,6 +75,7 @@ export default function PaymentOptions({ payments }: { payments: Payment[] }) {
               <div className="flex items-center justify-between">
                 <CardTitle>{tier.title}</CardTitle>
                 {isPaid && <CheckCircle className="h-6 w-6 text-primary" />}
+                {isPending && <Clock className="h-6 w-6 text-yellow-500" />}
               </div>
               <CardDescription>{tier.price}</CardDescription>
             </CardHeader>
@@ -95,6 +97,10 @@ export default function PaymentOptions({ payments }: { payments: Payment[] }) {
                     </Button>
                   </div>
                 </div>
+              ) : isPending ? (
+                 <div className="flex items-center justify-center p-4 bg-yellow-100/50 rounded-md">
+                   <p className="text-sm font-semibold text-yellow-700">Payment pending confirmation...</p>
+                 </div>
               ) : (
                 <form action={() => handlePayment(tier.term)}>
                   <Button className="w-full" disabled={!canPay || isLoading}>

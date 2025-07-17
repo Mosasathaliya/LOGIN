@@ -7,6 +7,7 @@ export type Payment = {
   term: number;
   payment_code: string;
   created_at: string;
+  status: 'pending' | 'paid';
 };
 
 export default async function Dashboard() {
@@ -28,7 +29,7 @@ export default async function Dashboard() {
     
   const { data: payments, error: paymentsError } = await supabase
     .from("payments")
-    .select("term, payment_code, created_at")
+    .select("term, payment_code, created_at, status")
     .eq("user_id", user.id)
     .order("term", { ascending: true });
 

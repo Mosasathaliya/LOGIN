@@ -47,24 +47,26 @@ export async function processPayment(term: number) {
     throw new Error('Invalid term specified.')
   }
 
-  // Insert payment record into the database
-  const { error } = await supabase.from('payments').insert({
+  // Insert payment record with 'pending' status
+  const { data, error } = await supabase.from('payments').insert({
     user_id: user.id,
     term,
     amount,
     payment_code: paymentCode,
-  })
+    status: 'pending',
+  }).select().single()
 
   if (error) {
-    // It's possible the user already paid. We can ignore duplicate errors for now
-    // and just redirect them to the payment link.
-    if (error.code !== '23505') { // 23505 is unique_violation
+     if (error.code === '23505') { // unique_violation
+        // This could mean they have a pending or paid payment.
+        // We'll let the client side handle the UI, but we won't block redirection.
+     } else {
        console.error('Supabase error:', error.message)
-       throw new Error(`Failed to process payment record. Please try again.`)
-    }
+       throw new Error(`Failed to create payment record. Please try again.`)
+     }
   }
 
-  // Revalidate the dashboard path to show new payment info after redirection
+  // Revalidate the dashboard path to show the new pending payment
   revalidatePath('/dashboard')
   
   const paymentUrl = paylinkUrls[term]
