@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const registerSchema = z.object({
   idNumber: z.string().min(1, { message: "ID number is required." }),
+  email: z.string().email({ message: "Please enter a valid email address." }),
   dob: z.date({
     required_error: "A date of birth is required.",
     invalid_type_error: "That's not a valid date!",
@@ -15,7 +16,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  idNumber: z.string().min(1, { message: "ID number is required." }),
+  email: z.string().email({ message: "Please enter a valid email." }),
   password: z.string().min(1, { message: "Password is required." }),
 });
 

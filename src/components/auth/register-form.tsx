@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { format } from "date-fns";
-import { CalendarIcon, Lock, Phone, User, UserPlus } from "lucide-react";
+import { CalendarIcon, Lock, Phone, User, UserPlus, Mail } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/popover";
 import { useToast } from "@/hooks/use-toast";
 import { registerSchema, type RegisterInput } from "@/lib/schemas";
-import { saveUser } from "@/lib/user-store";
+import { createClient } from "@/lib/supabase/client";
 
 interface RegisterFormProps {
   onSuccess: () => void;
@@ -34,36 +34,53 @@ interface RegisterFormProps {
 export default function RegisterForm({ onSuccess }: RegisterFormProps) {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
+  const supabase = createClient();
 
   const form = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
       idNumber: "",
+      email: "",
       mobile: "",
       password: "",
     },
   });
 
-  function onSubmit(data: RegisterInput) {
+  async function onSubmit(data: RegisterInput) {
     setIsLoading(true);
-    setTimeout(() => {
-      const result = saveUser(data);
-      if (result.success) {
-        toast({
-          title: "Registration Successful",
-          description: result.message,
-        });
-        form.reset();
-        onSuccess();
-      } else {
-        toast({
-          variant: "destructive",
-          title: "Registration Failed",
-          description: result.message,
-        });
+    
+    const { data: authData, error: signUpError } = await supabase.auth.signUp({
+      email: data.email,
+      password: data.password,
+      options: {
+        data: {
+          id_number: data.idNumber,
+          dob: data.dob.toISOString(),
+          mobile: data.mobile,
+        }
       }
+    });
+
+    if (signUpError) {
+      toast({
+        variant: "destructive",
+        title: "Registration Failed",
+        description: signUpError.message,
+      });
       setIsLoading(false);
-    }, 1000);
+      return;
+    }
+
+    if (authData.user) {
+       toast({
+        title: "Registration Successful",
+        description: "Please check your email to verify your account.",
+      });
+      form.reset();
+      onSuccess();
+    }
+    
+    setIsLoading(false);
   }
 
   return (
@@ -79,6 +96,23 @@ export default function RegisterForm({ onSuccess }: RegisterFormProps) {
                 <div className="relative">
                   <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input placeholder="Enter your ID number" {...field} className="pl-10" />
+                </div>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        
+        <FormField
+          control={form.control}
+          name="email"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Email</FormLabel>
+              <FormControl>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input placeholder="Enter your email" {...field} className="pl-10" />
                 </div>
               </FormControl>
               <FormMessage />
