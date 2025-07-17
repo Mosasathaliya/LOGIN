@@ -23,7 +23,19 @@ const termPrices: { [key: number]: number } = {
 
 async function createPaylinkTransaction(amount: number, orderNumber: string, userEmail: string, userName: string) {
   const PAYLINK_API_URL = 'https://rest.paylink.sa/api/v2/addInvoice';
-  const { PAYLINK_APP_ID, PAYLINK_API_SECRET_KEY } = process.env;
+  const { PAYLINK_APP_ID, PAYLINK_API_SECRET_KEY, NEXT_PUBLIC_BASE_URL } = process.env;
+  
+  const baseUrl = NEXT_PUBLIC_BASE_URL || 'http://localhost:9002';
+
+  if (!baseUrl.startsWith('https')) {
+    console.warn(`
+****************************************************************************************
+** WARNING: Your NEXT_PUBLIC_BASE_URL is not using HTTPS or is not set.              **
+** The Paylink webhook will fail to connect to a local development server.            **
+** For end-to-end testing, deploy your app or use a tunneling service like ngrok.     **
+****************************************************************************************
+    `);
+  }
 
   if (!PAYLINK_APP_ID || !PAYLINK_API_SECRET_KEY) {
     throw new Error('Paylink API credentials are not configured in environment variables.');
@@ -39,9 +51,9 @@ async function createPaylinkTransaction(amount: number, orderNumber: string, use
       'secretKey': PAYLINK_API_SECRET_KEY,
       'amount': amount,
       'orderNumber': orderNumber, // Using our payment_code as the orderNumber
-      'callBackUrl': `${process.env.NEXT_PUBLIC_BASE_URL}/dashboard`, // URL user returns to
+      'callBackUrl': `${baseUrl}/dashboard`, // URL user returns to
        // The webhook URL Paylink will call to confirm payment
-      'webhookUrl': `${process.env.NEXT_PUBLIC_BASE_URL}/api/payment-webhook`,
+      'webhookUrl': `${baseUrl}/api/payment-webhook`,
       'clientName': userName || userEmail,
       'clientEmail': userEmail,
       'products': [
