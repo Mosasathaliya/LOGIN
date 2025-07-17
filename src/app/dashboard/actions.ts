@@ -21,13 +21,49 @@ const termPrices: { [key: number]: number } = {
   3: 190,
 }
 
-// A map of placeholder PayLink.sa URLs.
-// Replace these with your actual payment links.
-const paylinkUrls: { [key: number]: string } = {
-  1: 'https://your-paylink-url/term1',
-  2: 'https://your-paylink-url/term2',
-  3: 'https://your-paylink-url/term3',
+async function createPaylinkTransaction(amount: number, orderNumber: string, userEmail: string, userName: string) {
+  const PAYLINK_API_URL = 'https://rest.paylink.sa/api/v2/addInvoice';
+  const { PAYLINK_APP_ID, PAYLINK_API_SECRET_KEY } = process.env;
+
+  if (!PAYLINK_APP_ID || !PAYLINK_API_SECRET_KEY) {
+    throw new Error('Paylink API credentials are not configured in environment variables.');
+  }
+
+  const response = await fetch(PAYLINK_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      'appId': PAYLINK_APP_ID,
+      'secretKey': PAYLINK_API_SECRET_KEY,
+      'amount': amount,
+      'orderNumber': orderNumber, // Using our payment_code as the orderNumber
+      'callBackUrl': `${process.env.NEXT_PUBLIC_BASE_URL}/dashboard`, // URL user returns to
+       // The webhook URL Paylink will call to confirm payment
+      'webhookUrl': `${process.env.NEXT_PUBLIC_BASE_URL}/api/payment-webhook`,
+      'clientName': userName || userEmail,
+      'clientEmail': userEmail,
+      'products': [
+        {
+          "title": `Payment for Term ${orderNumber.substring(0,1)}`,
+          "price": amount,
+          "qty": 1
+        }
+      ]
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.url) {
+    console.error('Paylink API Error:', data);
+    throw new Error(data.message || 'Failed to create payment link.');
+  }
+
+  return data.url;
 }
+
 
 export async function processPayment(term: number) {
   const supabase = createClient()
@@ -39,6 +75,12 @@ export async function processPayment(term: number) {
   if (!user) {
     return redirect('/')
   }
+  
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("email, id_number")
+    .eq("id", user.id)
+    .single();
 
   const paymentCode = generatePaymentCode()
   const amount = termPrices[term]
@@ -48,13 +90,13 @@ export async function processPayment(term: number) {
   }
 
   // Insert payment record with 'pending' status
-  const { data, error } = await supabase.from('payments').insert({
+  const { error } = await supabase.from('payments').insert({
     user_id: user.id,
     term,
     amount,
     payment_code: paymentCode,
     status: 'pending',
-  }).select().single()
+  })
 
   if (error) {
      if (error.code === '23505') { // unique_violation
@@ -69,11 +111,14 @@ export async function processPayment(term: number) {
   // Revalidate the dashboard path to show the new pending payment
   revalidatePath('/dashboard')
   
-  const paymentUrl = paylinkUrls[term]
-  if (!paymentUrl) {
-    throw new Error('Payment link not configured for this term.')
+  try {
+    const paymentUrl = await createPaylinkTransaction(amount, paymentCode, user.email!, profile?.id_number || 'User');
+    redirect(paymentUrl);
+  } catch (error) {
+    console.error("Failed to process payment:", error);
+    // Note: This redirect might not be visible if an error is thrown.
+    // The client-side will show a toast message.
+    throw new Error('Could not connect to payment provider. Please try again later.');
   }
-  
-  // Redirect to the payment link
-  redirect(paymentUrl)
+
 }
