@@ -14,7 +14,9 @@ export type Database = {
           amount: number
           created_at: string
           id: string
+          paid_at: string | null
           payment_code: string
+          status: string
           term: number
           user_id: string
         }
@@ -22,7 +24,9 @@ export type Database = {
           amount: number
           created_at?: string
           id?: string
+          paid_at?: string | null
           payment_code: string
+          status?: string
           term: number
           user_id: string
         }
@@ -30,7 +34,9 @@ export type Database = {
           amount?: number
           created_at?: string
           id?: string
+          paid_at?: string | null
           payment_code?: string
+          status?: string
           term?: number
           user_id?: string
         }
