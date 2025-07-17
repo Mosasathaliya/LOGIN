@@ -21,12 +21,46 @@ const termPrices: { [key: number]: number } = {
   3: 190,
 }
 
-async function createPaylinkTransaction(amount: number, orderNumber: string, userEmail: string, userName: string) {
-  const PAYLINK_API_URL = 'https://rest.paylink.sa/api/v2/addInvoice';
-  const { PAYLINK_APP_ID, PAYLINK_API_SECRET_KEY, NEXT_PUBLIC_BASE_URL } = process.env;
-  
-  const baseUrl = NEXT_PUBLIC_BASE_URL || 'http://localhost:9002';
+/**
+ * Gets an authentication token from the Paylink API.
+ * In a high-traffic production app, you might cache this token until it expires.
+ * For simplicity here, we're fetching a new one for each payment process.
+ */
+async function getPaylinkAuthToken() {
+  const { PAYLINK_API_BASE_URL, PAYLINK_APP_ID, PAYLINK_API_SECRET_KEY } = process.env;
 
+  if (!PAYLINK_API_BASE_URL || !PAYLINK_APP_ID || !PAYLINK_API_SECRET_KEY) {
+    throw new Error('Paylink API credentials are not fully configured in environment variables.');
+  }
+
+  const response = await fetch(`${PAYLINK_API_BASE_URL}/api/auth`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      'apiId': PAYLINK_APP_ID,
+      'secretKey': PAYLINK_API_SECRET_KEY,
+      'persistToken': false, // Get a 30-minute token
+    }),
+  });
+  
+  const data = await response.json();
+
+  if (!response.ok || !data.id_token) {
+    console.error('Paylink Auth Error:', data);
+    throw new Error('Failed to authenticate with payment provider.');
+  }
+
+  return data.id_token;
+}
+
+
+async function createPaylinkTransaction(amount: number, orderNumber: string, userEmail: string, userName: string) {
+  const { PAYLINK_API_BASE_URL, NEXT_PUBLIC_BASE_URL } = process.env;
+
+  const baseUrl = NEXT_PUBLIC_BASE_URL || 'http://localhost:9002';
+  
   if (!baseUrl.startsWith('https')) {
     console.warn(`
 ****************************************************************************************
@@ -37,28 +71,26 @@ async function createPaylinkTransaction(amount: number, orderNumber: string, use
     `);
   }
 
-  if (!PAYLINK_APP_ID || !PAYLINK_API_SECRET_KEY) {
-    throw new Error('Paylink API credentials are not configured in environment variables.');
-  }
+  // 1. Get the auth token first
+  const authToken = await getPaylinkAuthToken();
 
-  const response = await fetch(PAYLINK_API_URL, {
+  // 2. Use the token to create the invoice
+  const response = await fetch(`${PAYLINK_API_BASE_URL}/api/addInvoice`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'Authorization': `Bearer ${authToken}`,
     },
     body: JSON.stringify({
-      'appId': PAYLINK_APP_ID,
-      'secretKey': PAYLINK_API_SECRET_KEY,
       'amount': amount,
       'orderNumber': orderNumber, // Using our payment_code as the orderNumber
       'callBackUrl': `${baseUrl}/dashboard`, // URL user returns to
-       // The webhook URL Paylink will call to confirm payment
-      'webhookUrl': `${baseUrl}/api/payment-webhook`,
+      'webhookUrl': `${baseUrl}/api/payment-webhook`, // The webhook URL Paylink will call
       'clientName': userName || userEmail,
       'clientEmail': userEmail,
       'products': [
         {
-          "title": `Payment for Term ${orderNumber.substring(0,1)}`,
+          "title": `Payment for Term`,
           "price": amount,
           "qty": 1
         }
@@ -70,7 +102,7 @@ async function createPaylinkTransaction(amount: number, orderNumber: string, use
 
   if (!response.ok || !data.url) {
     console.error('Paylink API Error:', data);
-    throw new Error(data.message || 'Failed to create payment link.');
+    throw new Error(data.message?.join(', ') || 'Failed to create payment link.');
   }
 
   return data.url;
@@ -90,7 +122,7 @@ export async function processPayment(term: number) {
   
   const { data: profile } = await supabase
     .from("profiles")
-    .select("email, id_number")
+    .select("id_number")
     .eq("id", user.id)
     .single();
 

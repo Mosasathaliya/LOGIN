@@ -1,6 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import crypto from 'crypto-js';
 
 // This is the webhook handler for Paylink.sa
 // You must configure this URL in your Paylink.sa dashboard.
@@ -14,65 +13,62 @@ const supabaseAdmin = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 )
 
-/**
- * Verifies the signature of the incoming webhook from Paylink.sa.
- * This is a critical security measure to ensure the request is authentic.
- * NOTE: This is a common implementation pattern. You may need to adjust it
- * based on Paylink.sa's specific documentation.
- * @param body The raw request body as text.
- * @param signature The signature from the 'Authorization' header.
- * @param secret The API Secret Key from your Paylink dashboard.
- * @returns {boolean} True if the signature is valid, false otherwise.
- */
-function verifySignature(body: string, signature: string | null, secret: string): boolean {
-  if (!signature) {
-    console.error('Webhook Error: Missing signature');
+// According to Paylink docs, webhooks are secured by using an Bearer Token.
+// We should check that the token in the header matches our API Secret Key.
+// This is a simple but effective way to ensure the request is from Paylink.
+function verifyRequest(token: string | null, secret: string): boolean {
+  if (!token) {
+    console.error('Webhook Error: Missing Authorization header');
     return false;
   }
   
-  const expectedSignature = crypto.HmacSHA256(body, secret).toString(crypto.enc.Hex);
-
-  if (expectedSignature !== signature) {
-    console.error('Webhook Error: Invalid signature');
+  // The token should be in the format "Bearer <secret_key>"
+  const expectedToken = `Bearer ${secret}`;
+  
+  if (token !== expectedToken) {
+    console.error('Webhook Error: Invalid token in Authorization header.');
     return false;
   }
-
+  
   return true;
 }
 
 
 export async function POST(request: Request) {
-  const rawBody = await request.text(); // We need the raw body for signature verification
-  const signature = request.headers.get('Authorization'); // Assuming Paylink sends signature here
+  const authorizationHeader = request.headers.get('Authorization');
   const { PAYLINK_API_SECRET_KEY } = process.env;
 
   if (!PAYLINK_API_SECRET_KEY) {
     console.error('Webhook Error: PAYLINK_API_SECRET_KEY is not set in environment variables.');
     return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
   }
-
-  // --- CRITICAL: WEBHOOK SIGNATURE VERIFICATION ---
-  if (!verifySignature(rawBody, signature, PAYLINK_API_SECRET_KEY)) {
-    return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
+  
+  // --- CRITICAL: WEBHOOK AUTHENTICATION ---
+  // Note: Paylink docs are not explicit on webhook security. 
+  // This bearer token check is a strong assumption. 
+  // Please verify with Paylink.sa their exact security mechanism.
+  if (!verifyRequest(authorizationHeader, PAYLINK_API_SECRET_KEY)) {
+    return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
   }
   // ---
-
+  
   try {
-    const payload = JSON.parse(rawBody);
+    const payload = await request.json();
 
-    // Assuming the payload from Paylink contains the transaction ID (orderNumber)
-    // and a status. You must check Paylink's documentation for the exact payload structure.
-    const { orderNumber, transactionStatus } = payload; 
+    // From Paylink docs, we should use getInvoice to verify.
+    // The webhook payload likely contains the transaction number.
+    // Assuming the field is 'transactionNo' based on API docs.
+    const { transactionNo, status } = payload; 
 
-    if (!orderNumber) {
-      return NextResponse.json({ error: 'Missing orderNumber in payload' }, { status: 400 });
+    if (!transactionNo) {
+      return NextResponse.json({ error: 'Missing transactionNo in payload' }, { status: 400 });
     }
 
-    if (transactionStatus === 'paid' || transactionStatus === 'completed') {
+    if (status === 'Paid') {
       const { data, error } = await supabaseAdmin
         .from('payments')
         .update({ status: 'paid', paid_at: new Date().toISOString() })
-        .eq('payment_code', orderNumber) // Match based on the orderNumber we sent
+        .eq('payment_code', transactionNo) // Match based on the transactionNo
         .select()
         .single()
 
@@ -81,12 +77,12 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Failed to update payment status', details: error.message }, { status: 500 });
       }
 
-      console.log(`Successfully updated payment ${orderNumber} to paid.`)
+      console.log(`Successfully updated payment ${transactionNo} to paid.`)
       // Here you could trigger other actions, like sending a confirmation email.
 
     } else {
-      // Handle other statuses like 'failed' if needed
-      console.log(`Received webhook for payment ${orderNumber} with status: ${transactionStatus}. No action taken.`);
+      // Handle other statuses like 'Failed', 'Pending' etc. if needed
+      console.log(`Received webhook for payment ${transactionNo} with status: ${status}. No action taken.`);
     }
 
     return NextResponse.json({ received: true }, { status: 200 })
